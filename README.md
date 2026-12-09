@@ -4,11 +4,11 @@ A standalone Linux DVB scanning/streaming producer, plus a separate Windows-only
 
 ## Downloads
 
-Get [v0.1.0](https://github.com/encodedpr/tuner-stream/releases/tag/v0.1.0):
+Get [v0.1.1](https://github.com/encodedpr/tuner-stream/releases/tag/v0.1.1):
 
-- [Standalone producer ZIP](https://github.com/encodedpr/tuner-stream/releases/download/v0.1.0/tuner-stream-producer-v0.1.0.zip): Linux CLI, installer, documentation and producer tests. After extraction, enter its `producer` directory and read `README.md`.
-- [Windows setup ZIP](https://github.com/encodedpr/tuner-stream/releases/download/v0.1.0/tuner-stream-windows-setup-v0.1.0.zip): the Windows launcher, dependency manifest, producer sources required by VM setup, documentation and the Windows script checks. Run `Setup-WindowsTV.ps1` from the extracted top-level directory.
-- [SHA256SUMS](https://github.com/encodedpr/tuner-stream/releases/download/v0.1.0/SHA256SUMS): hashes of both downloads.
+- [Standalone producer ZIP](https://github.com/encodedpr/tuner-stream/releases/download/v0.1.1/tuner-stream-producer-v0.1.1.zip): Linux CLI, installer, documentation and producer tests. After extraction, enter its `producer` directory and read `README.md`.
+- [Windows setup ZIP](https://github.com/encodedpr/tuner-stream/releases/download/v0.1.1/tuner-stream-windows-setup-v0.1.1.zip): the Windows launcher, dependency manifest, producer sources required by VM setup, documentation and the Windows script checks. Run `Setup-WindowsTV.ps1` from the extracted top-level directory.
+- [SHA256SUMS](https://github.com/encodedpr/tuner-stream/releases/download/v0.1.1/SHA256SUMS): hashes of both downloads.
 
 Each ZIP contains the MIT license, upstream notices, an archive-specific `SHA256SUMS` and `RELEASE.json` identifying its exact source commit. These are script/source packages; dependencies are obtained during explicit setup. VM images, firmware, credentials and third-party executables are not bundled. Use the [full repository](https://github.com/encodedpr/tuner-stream) for Docker deployment and the complete CI/publication test suite.
 
@@ -172,7 +172,7 @@ Guest port and path choices are saved per installation and used by later scan/st
 
 Setup is resumable after the guest is installing/ready. A partial failure during VM creation is retained for inspection instead of overwriting or deleting the VM. Repeating completed setup preserves credentials and channels; it does not silently upgrade/reconfigure a working installation. The script checks for missing devices and reports when physical USB reconnection or driver/firmware work is needed. No custom WSL kernel is installed.
 
-Service checks use the setup account's existing noninteractive sudo access, so a minimal systemd guest does not need a system D-Bus socket for setup checks. The published v0.1.0 Windows package performs these two checks without sudo and can incorrectly report an occupied RTSP port on such a guest; the source here fixes that failure.
+Service checks use the setup account's existing noninteractive sudo access, so a minimal systemd guest does not need a system D-Bus socket for setup checks. The v0.1.0 Windows package performs these two checks without sudo and can incorrectly report an occupied RTSP port on such a guest; v0.1.1 fixes that failure.
 
 Setup (including repeated setup), Start and Watch check DVB devices, the producer service and its configured RTSP listener. They make up to three checks, two seconds apart. If devices are present but the producer is still unhealthy on the second check, the launcher requests one restart of its managed `tv-stream.service` before the final check. Missing devices only trigger a short wait and retry. Scan checks its selected frontend without restarting the producer through this preflight; its existing scan workflow still pauses/restores a previously active service. Status reports diagnostics without recovery. These checks do not establish RF lock or successful audio/video decoding.
 
