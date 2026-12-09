@@ -35,6 +35,8 @@ param(
     [string]$Lnb,
     [ValidateRange(0,255)][int]$Satellite = 0,
     [ValidateRange(60,7200)][int]$InstallTimeoutSeconds = 2400,
+    [ValidateSet('DEBUG','INFO','WARN','ERROR')][string]$LogLevel = 'INFO',
+    [string]$LogFile,
     [switch]$NoLaunch
 )
 $ErrorActionPreference = 'Stop'
@@ -46,6 +48,24 @@ $privateDir = Join-Path $StateDirectory 'private'
 $statePath = Join-Path $StateDirectory 'state.json'
 $cache = Join-Path $StateDirectory 'downloads'
 $producerDir = Join-Path $PSScriptRoot 'producer'
+$logPath = if ($LogFile) { [IO.Path]::GetFullPath($LogFile) } else { Join-Path $StateDirectory ('logs\setup-' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ') + '-' + [guid]::NewGuid().ToString('N') + '.log') }
+function Write-Log([ValidateSet('DEBUG','INFO','WARN','ERROR')][string]$Level,[string]$Message) {
+    if ($Action -eq 'Plan' -or ($Action -eq 'Connect' -and $NoLaunch)) { return }
+    $Level=$Level.ToUpperInvariant()
+    $line = [DateTime]::UtcNow.ToString('o') + ' [' + $Level + '] ' + $Message
+    [IO.Directory]::CreateDirectory((Split-Path $logPath -Parent)) | Out-Null
+    [IO.File]::AppendAllText($logPath,$line + "`n",[Text.UTF8Encoding]::new($false))
+    $levels=@('DEBUG','INFO','WARN','ERROR')
+    if ($levels.IndexOf($Level) -ge $levels.IndexOf($LogLevel.ToUpperInvariant())) { Write-Host $line }
+}
+trap {
+    try {
+        if (Get-Command Write-Log -CommandType Function -ErrorAction SilentlyContinue) {
+            Write-Log ERROR ('Action ' + $Action + ' failed. Review the terminal error locally; raw command output is not included in this log.')
+        }
+    } catch { Write-Warning 'Could not write the report log; the original error follows.' }
+    break
+}
 function Find-Executable([string]$Name, [string]$Fallback) {
     $cmd = Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($cmd) { return $cmd.Source }
@@ -59,7 +79,10 @@ function Invoke-Native([string]$Exe, [string[]]$Arguments) {
         $output = & $Exe @Arguments 2>&1
         $code = $LASTEXITCODE
     } finally { [Console]::OutputEncoding=$previousEncoding }
-    if ($code -ne 0) { throw "$([IO.Path]::GetFileName($Exe)) failed (exit $code): $($output -join [Environment]::NewLine)" }
+    if ($code -ne 0) {
+        Write-Log DEBUG ('A native command exited with code ' + $code + '; command arguments and output omitted.')
+        throw "$([IO.Path]::GetFileName($Exe)) failed (exit $code): $($output -join [Environment]::NewLine)"
+    }
     return $output
 }
 function Quote-WindowsArgument([string]$Value) {
@@ -183,7 +206,7 @@ function Start-VM($State) {
 function Wait-Guest($State) {
     $deadline = [DateTime]::UtcNow.AddSeconds($InstallTimeoutSeconds)
     do {
-        try { Invoke-Guest $State 'true' | Out-Null; return } catch { Write-Host 'Waiting for Linux SSH...' }
+        try { Invoke-Guest $State 'true' | Out-Null; return } catch { Write-Log WARN 'Waiting for Linux SSH...' }
         Start-Sleep -Seconds 5
     } while ([DateTime]::UtcNow -lt $deadline)
     throw 'Linux SSH did not become ready; inspect the VM installation console. Existing VM and logs were preserved.'
@@ -199,11 +222,60 @@ function Read-GuestExport($State,[string]$Name) {
     elseif (-not $content.StartsWith('#EXTM3U')) { throw 'Invalid playlist export.' }
     [IO.File]::WriteAllText((Join-Path $StateDirectory $Name),$content+"`n",[Text.UTF8Encoding]::new($false))
 }
+function Wait-Producer($State,[switch]$ForScan) {
+    $restarted=$false
+    for ($attempt=1; $attempt -le 3; $attempt++) {
+        $problem=$null; $kind='probe'; $canRestart=$false
+        Write-Log DEBUG ("Guest health probe $attempt/3.")
+        try {
+            $report=((Invoke-Guest $State ('sudo -n python3 ' + (Quote-Sh ($State.GuestPrefix.TrimEnd('/')+'/tv_producer.py')) + ' devices')) -join "`n") | ConvertFrom-Json
+            if (-not $report.PSObject.Properties['devices']) { throw 'Invalid device report' }
+            $devices=@($report.devices)
+            Write-Log DEBUG ('Discovered DVB frontends: ' + $devices.Count)
+            if ($devices.Count -eq 0) {
+                $kind='missing'
+                $problem='No Linux DVB tuner detected. Check USB assignment and guest driver/firmware logs.'
+            } elseif ($ForScan) {
+                if (-not @($devices | Where-Object {$_.adapter -eq $Adapter -and $_.frontend -eq $Frontend}).Count) {
+                    $problem="Selected DVB frontend adapter $Adapter/frontend $Frontend is not present. Check Scan adapter/frontend settings."
+                }
+            } elseif (-not @($devices | Where-Object {$_.streamable -eq $true}).Count) {
+                $problem='DVB devices lack usable frontend/demux/dvr nodes. Check guest drivers, firmware and device permissions.'
+            } else {
+                $ready=Invoke-Guest $State ('sudo -n systemctl is-active tv-stream.service; ss -H -ltn ' + (Quote-Sh ('sport = :' + $State.GuestRtspPort)))
+                $text=$ready -join "`n"
+                $service=[regex]::Match($text,'(?m)^(active|inactive|failed|activating|deactivating|reloading|maintenance|refreshing|unknown)\s*$').Groups[1].Value
+                if (-not $service) { throw 'Invalid service report' }
+                Write-Log DEBUG ('Producer service state: ' + $service)
+                if ($service -ne 'active') { $problem='TV producer is not active yet. Inspect journalctl -u tv-stream.' }
+                elseif ($text -notmatch (':' + $State.GuestRtspPort + '\b')) { $problem='TV producer is active but not listening on its configured RTSP port. Inspect journalctl -u tv-stream.' }
+                $canRestart=[bool]$problem
+            }
+        } catch { $problem='Could not query guest health. Check SSH, noninteractive sudo and the installed producer.'; $canRestart=$false }
+        if (-not $problem) { Write-Log INFO 'Guest tuner checks passed.'; return }
+        if ($attempt -eq 3) {
+            if ($kind -eq 'missing') { $problem+=' If USB capture remains stuck, as a last resort unplug the tuner, wait a few seconds, and reconnect it after Linux has booted.' }
+            Write-Log ERROR $problem
+            throw ($problem + ' Installation state is retained. Report log: ' + $logPath)
+        }
+        Write-Log WARN $problem
+        if ($attempt -eq 2 -and $canRestart -and -not $restarted) {
+            $restarted=$true
+            Write-Log WARN 'Restarting the managed tv-stream.service once before the final check.'
+            try {
+                Invoke-Guest $State 'sudo -n systemctl --no-block restart tv-stream.service' | Out-Null
+                Write-Log INFO 'Managed producer restart requested.'
+            } catch { Write-Log WARN 'Managed producer restart failed; checking its final state.' }
+        }
+        Write-Log INFO 'Retrying guest health in 2 seconds.'
+        Start-Sleep -Seconds 2
+    }
+}
 function Open-Playlist([string]$Path) {
     $Path = (Resolve-Path -LiteralPath $Path).Path
     $player = if ($NoLaunch -and $PlayerPath) { $PlayerPath } else { Get-Player }
     $arguments=@('--no-metadata-network-access','--rtsp-tcp','--deinterlace=1','--deinterlace-mode=yadif',$Path)
-    if (-not $NoLaunch) { Start-Native $player $arguments -Visible | Out-Null }
+    if (-not $NoLaunch) { Write-Log INFO 'Launching the native TV player.'; Start-Native $player $arguments -Visible | Out-Null }
     return [pscustomobject]@{ Player=$player; Playlist=$Path; Arguments=$arguments }
 }
 if ($Action -eq 'Plan') {
@@ -217,6 +289,8 @@ if ($Action -eq 'Plan') {
         Operations=@('Verify downloads','Create/adopt dedicated VM','Install standalone Linux producer','Explicit scan','Launch native VLC')
     }
 }
+Write-Log INFO ('Starting action ' + $Action + '.')
+if (-not ($Action -eq 'Connect' -and $NoLaunch)) { Write-Host ('Report log: ' + $logPath) }
 if ($Action -eq 'Connect') {
     if (-not $PlaylistPath) { throw 'Connect requires -PlaylistPath exported by an existing producer.' }
     return Open-Playlist $PlaylistPath
@@ -241,7 +315,13 @@ if ($Action -eq 'Setup') {
     if (Test-Path -LiteralPath $statePath) {
         $state=Complete-State (Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json)
         Get-VMInfo $state | Out-Null
-        if ($state.Stage -eq 'ready') { Write-Host 'Reusing the configured producer; channels and credentials preserved.'; return $state }
+        if ($state.Stage -eq 'ready') {
+            Write-Log INFO 'Reusing the configured producer; channels and credentials preserved.'
+            Start-VM $state
+            Wait-Guest $state
+            Wait-Producer $state
+            return $state
+        }
         if ($state.Stage -notin @('installing','guest-ready')) { throw "Previous setup stopped at stage $($state.Stage). Inspect the existing VM before resuming." }
     } else {
         if ($ExistingVm) {
@@ -329,7 +409,7 @@ d-i preseed/late_command string in-target /bin/sh -c "echo $encoded | base64 -d 
     Invoke-Guest $state 'sudo -n true' | Out-Null
     $state=Complete-State $state
     $listeners=Invoke-Guest $state ('ss -H -ltn ' + (Quote-Sh ('sport = :' + $state.GuestRtspPort)))
-    $ours=Invoke-Guest $state 'systemctl is-active tv-stream.service || true'
+    $ours=Invoke-Guest $state 'sudo -n systemctl is-active tv-stream.service || true'
     if (($listeners -join '').Trim() -and ($ours -join '').Trim() -ne 'active') {
         throw 'The configured guest RTSP port is occupied by another service. Choose a clean dedicated VM or explicitly migrate its existing tuner service before adopting it.'
     }
@@ -353,12 +433,9 @@ d-i preseed/late_command string in-target /bin/sh -c "echo $encoded | base64 -d 
     Invoke-Guest $state ('sudo -n bash ' + (Quote-Sh ($stage + '/install.sh')) + ' --install-dependencies --bind 0.0.0.0' + $settings + $installArgs) | ForEach-Object { Write-Host $_ }
     Invoke-Guest $state 'sudo -n systemctl enable --now tv-stream.service' | Out-Null
     Start-Sleep -Seconds 2
-    $ready=Invoke-Guest $state ('systemctl is-active tv-stream.service; ss -H -ltn ' + (Quote-Sh ('sport = :' + $state.GuestRtspPort)))
-    if (($ready -join "`n") -notmatch '(?m)^active\s*$' -or ($ready -join "`n") -notmatch (':' + $state.GuestRtspPort + '\b')) {
-        throw 'Producer is installed but not listening yet. Check Linux DVB devices and journalctl -u tv-stream; reconnect the USB tuner if capture is pending. Installation state is retained.'
-    }
+    Wait-Producer $state
     $state.Stage='ready'; Save-State $state
-    Write-Host 'Producer installed. Run Scan with a DVBv5 frequency table, then Watch. Reconnect the tuner if USB capture is pending.'
+    Write-Log INFO 'Producer installed. Run Scan with a DVBv5 frequency table, then Watch.'
     return $state
 }
 if (-not $script:vbox) { throw 'VirtualBox is not installed; run Setup or use Connect with an existing producer playlist.' }
@@ -371,18 +448,22 @@ if ($Action -eq 'Status') {
 }
 Start-VM $state
 Wait-Guest $state
+if ($Action -in @('Start','Watch')) { Wait-Producer $state }
 if ($Action -eq 'Start') { return [pscustomobject]@{VmName=$state.VmName; State='running'; RtspUrl=('rtsp://127.0.0.1:'+$state.RtspPort)} }
 if ($Action -eq 'Scan') {
     if (-not $ScanTable) { throw 'Scan requires a local DVBv5 -ScanTable. Terrestrial/cable/satellite plans are region/provider specific.' }
+    Wait-Producer $state -ForScan
     $remote=(Get-GuestHome $state) + '/tuner-stream-scan.conf'
     Copy-ToGuest $state @((Resolve-Path -LiteralPath $ScanTable).Path) $remote
     $command='sudo -n python3 ' + (Quote-Sh ($state.GuestPrefix.TrimEnd('/')+'/tv_producer.py')) + ' scan --table ' + (Quote-Sh $remote) + ' --output-dir ' + (Quote-Sh $state.GuestStateDirectory) + ' --managed-unit tv-stream.service --adapter ' + $Adapter + ' --frontend ' + $Frontend + ' --base-url ' + (Quote-Sh ('rtsp://127.0.0.1:'+$state.RtspPort))
     if ($Country) { $command+=' --country ' + $Country }
     if ($Lnb) { $command+=' --lnb ' + (Quote-Sh $Lnb) }
     if ($PSBoundParameters.ContainsKey('Satellite')) { $command+=' --satellite ' + $Satellite }
+    Write-Log INFO 'Starting tuner scan; active clients may be interrupted.'
     Invoke-Guest $state $command | ForEach-Object { Write-Host $_ }
     Read-GuestExport $state 'catalog.json'
     Read-GuestExport $state 'channels.m3u'
+    Write-Log INFO 'Scan completed; catalog and playlist exported.'
     return [pscustomobject]@{Catalog=(Join-Path $StateDirectory 'catalog.json'); Playlist=(Join-Path $StateDirectory 'channels.m3u')}
 }
 if ($Action -eq 'Watch') {
