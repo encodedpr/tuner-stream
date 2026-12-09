@@ -31,15 +31,15 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 10
-    strategy:
-      matrix:
-        shell: [powershell, pwsh]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Windows plans, validation, quoting and encoding
-        shell: ${{ matrix.shell }}
+      - name: Windows PowerShell 5.1 checks
+        shell: powershell
+        run: ./tests/Test-WindowsSetup.ps1
+      - name: PowerShell 7 checks
+        shell: pwsh
         run: ./tests/Test-WindowsSetup.ps1
 
   container:

@@ -157,6 +157,12 @@ class PublicationAuditTests(unittest.TestCase):
     def test_repository_public_source_passes(self):
         self.assertEqual(audit_tree(ROOT, require_files=True), [])
 
+    def test_windows_workflow_uses_explicit_supported_shells(self):
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+        shells = set(re.findall(r'(?m)^\s+shell:\s+(powershell|pwsh)\s*$', workflow))
+        self.assertEqual(shells, {'powershell', 'pwsh'})
+        self.assertNotRegex(workflow, r'shell:\s*\$\{\{')
+
 
 if __name__ == "__main__":
     unittest.main()
