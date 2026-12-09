@@ -1,0 +1,20 @@
+{
+  "VirtualBox": {
+    "Version": "7.2.22",
+    "Url": "https://download.virtualbox.org/virtualbox/7.2.22/VirtualBox-7.2.22-175245-Win.exe",
+    "Sha256": "afd0ff1656cbe04ed88ce619594ae021419d97cce89fa9bdc443e9a963f1713f",
+    "FileName": "VirtualBox-7.2.22-175245-Win.exe"
+  },
+  "Debian": {
+    "Version": "13.8.0",
+    "Url": "https://cdimage.debian.org/debian-cd/13.8.0/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso",
+    "Sha256": "3770c7a54890f7574a68a8b402e553806a81d6bccfb379554caad3a9a857931e",
+    "FileName": "debian-13.8.0-amd64-netinst.iso"
+  },
+  "Vlc": {
+    "Version": "3.0.24",
+    "Url": "https://downloads.videolan.org/videolan/vlc/3.0.24/win64/vlc-3.0.24-win64.zip",
+    "Sha256": "fcf30850371ad10c9373cc4f0f4501e7dee49e3e9ae9f20c72fb2661a1ca6323",
+    "FileName": "vlc-3.0.24-win64.zip"
+  }
+}

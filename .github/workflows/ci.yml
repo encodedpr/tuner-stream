@@ -1,0 +1,59 @@
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        python: ['3.9', '3.13']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Producer and installer tests
+        run: python -m unittest discover -s producer/tests -v
+      - name: Publication and Docker contracts
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Bash syntax
+        run: bash -n producer/install.sh
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        shell: [powershell, pwsh]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Windows plans, validation, quoting and encoding
+        shell: ${{ matrix.shell }}
+        run: ./tests/Test-WindowsSetup.ps1
+
+  container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compose configuration
+        env:
+          VIDEO_GID: '44'
+        run: docker compose config --quiet
+      - name: Build producer image without a tuner
+        run: docker build --tag tuner-stream:ci .
+      - name: Check container CLI
+        run: docker run --rm --network none tuner-stream:ci devices

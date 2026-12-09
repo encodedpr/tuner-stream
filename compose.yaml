@@ -1,0 +1,26 @@
+services:
+  producer:
+    build:
+      context: .
+    image: tv-stream-producer:local
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    devices:
+      - "/dev/dvb:/dev/dvb"
+    group_add:
+      - "${VIDEO_GID:?Set VIDEO_GID to the numeric group owning the DVB devices}"
+    ports:
+      - "127.0.0.1:8554:8554/tcp"
+    volumes:
+      - tv-stream-state:/var/lib/tv-stream
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m,mode=1777
+    stop_grace_period: 10s
+
+volumes:
+  tv-stream-state:
