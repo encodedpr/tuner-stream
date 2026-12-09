@@ -2,6 +2,16 @@
 
 A standalone Linux DVB scanning/streaming producer, plus a separate Windows-only setup and VLC launcher.
 
+## Downloads
+
+Get [v0.1.0](https://github.com/encodedpr/tuner-stream/releases/tag/v0.1.0):
+
+- [Standalone producer ZIP](https://github.com/encodedpr/tuner-stream/releases/download/v0.1.0/tuner-stream-producer-v0.1.0.zip): Linux CLI, installer, documentation and producer tests. After extraction, enter its `producer` directory and read `README.md`.
+- [Windows setup ZIP](https://github.com/encodedpr/tuner-stream/releases/download/v0.1.0/tuner-stream-windows-setup-v0.1.0.zip): the Windows launcher, dependency manifest, producer sources required by VM setup, documentation and the Windows script checks. Run `Setup-WindowsTV.ps1` from the extracted top-level directory.
+- [SHA256SUMS](https://github.com/encodedpr/tuner-stream/releases/download/v0.1.0/SHA256SUMS): hashes of both downloads.
+
+Each ZIP contains the MIT license, upstream notices, an archive-specific `SHA256SUMS` and `RELEASE.json` identifying its exact source commit. These are script/source packages; dependencies are obtained during explicit setup. VM images, firmware, credentials and third-party executables are not bundled. Use the [full repository](https://github.com/encodedpr/tuner-stream) for Docker deployment and the complete CI/publication test suite.
+
 ```text
 antenna / cable / dish
         │
@@ -174,6 +184,8 @@ The producer must export the playlist with an address reachable by the Windows c
 
 ## Docker on Linux; WSL on Windows
 
+Docker files are available in the full repository/GitHub source archive, rather than the two targeted script downloads.
+
 Docker uses the **host's kernel drivers**. The image does not add USB/DVB drivers to Windows or WSL. The Compose configuration passes `/dev/dvb` only, uses a nonroot process and an explicit supplementary device-group GID, retains state in a volume, and publishes RTSP on host loopback.
 
 On a Linux host with working DVB devices:
@@ -203,7 +215,7 @@ WSL2 can run the same producer after USB/IP passthrough and driver/firmware setu
 
 ## Validation and distribution
 
-Tests use the standard library and existing PowerShell:
+The complete test commands below apply to a full repository checkout. The producer download includes its own Linux tests; the Windows download includes `tests/Test-WindowsSetup.ps1`. Tests use the standard library and existing PowerShell:
 
 ```sh
 python3 -m unittest discover -s producer/tests -v
@@ -222,3 +234,7 @@ CI runs Linux producer/installer tests, the bounded publication audit, Windows P
 Hardware validation has covered a dual-frontend USB ATSC receiver, bounded scanning, catalog export and audio/video decoding across multiple services/frequencies. A fresh minimal Debian bootstrap and repeat installation were also checked. Broad distribution/tuner coverage, physical delivery systems beyond that receiver, clean Windows dependency installation and long-term USB recovery remain unverified. Fixture tests and a container build do not establish compatibility with every driver or device.
 
 The publication audit checks an explicit source-file allowlist and common credential/path signatures without printing matched values. It is a regression guard, not a guarantee that every possible secret format is detected. Review staged changes before publishing.
+
+## License
+
+This project's original scripts, tests and documentation are licensed under the [MIT License](LICENSE), copyright 2026 encodedpr. Third-party components retain their own licenses, including minisatip's GPL license; see [UPSTREAM.md](UPSTREAM.md).

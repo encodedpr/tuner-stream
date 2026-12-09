@@ -73,7 +73,7 @@ def audit_tree(root, *, require_files=False, tracked_paths=None):
             continue
         path = root / name
         if not path.exists():
-            if require_files and name != "LICENSE":
+            if require_files:
                 errors.append(name + ": required public source file is missing")
             continue
         if path.is_symlink() or not path.is_file() or path.stat().st_size > 2 * 1024 * 1024:

@@ -2,6 +2,8 @@
 
 This repository contains integration scripts and tests. It does not vendor VM images, tuner firmware, a player executable or the minisatip binary.
 
+The original integration scripts, tests and documentation are covered by this repository's [MIT License](LICENSE). That license does not replace the licenses of the third-party components listed here. The targeted release ZIPs contain project source and notices, rather than third-party executables or images.
+
 ## Streaming engine
 
 - Project: [minisatip](https://github.com/catalinii/minisatip).
@@ -19,7 +21,7 @@ Native installations retain source/build inputs and write source, compiler, conf
 
 `dependencies.json` is the source of truth for the selected VirtualBox installer, Debian netinst ISO and portable VLC ZIP. Each record contains its version, official HTTPS source, filename and complete SHA-256. The Windows script verifies downloads before use and checks the VirtualBox installer's Oracle signature. A compatible existing installation or an explicitly supplied, hash-identified engine binary can be reused.
 
-Updating a dependency requires reviewing the official source and published identity, updating its manifest record and rerunning relevant tests. Retain third-party notices and applicable source/build material when distributing binaries or images. Third-party licenses do not select a license for this repository's original integration scripts.
+Updating a dependency requires reviewing the official source and published identity, updating its manifest record and rerunning relevant tests. Retain third-party notices and applicable source/build material when distributing binaries or images. The MIT grant for the original integration code does not relicense those dependencies.
 
 ## Linux dependencies
 

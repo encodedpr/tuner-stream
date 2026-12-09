@@ -2,6 +2,8 @@
 
 This directory works independently of Windows, VirtualBox, Docker and any player. It needs Bash, Python 3.9+, Linux DVB devices with appropriate drivers/firmware, `dvbv5-scan` and a compatible `minisatip` executable.
 
+The original scripts and tests use the [MIT License](../LICENSE). Third-party licenses remain separate; see [UPSTREAM.md](../UPSTREAM.md). A standalone release ZIP retains this directory layout beneath its top-level folder.
+
 ```sh
 # Read-only plan:
 bash install.sh --dry-run --install-dependencies
